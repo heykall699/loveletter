@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Love Letter — Amplop Interaktif</title>
+
+<!-- Font -->
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Dancing+Script&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg-dark: #000;
+    --env-light:#e9e9e9;
+    --env-top:#dddddd;
+    --text-dark:#222;
+    --muted:#666;
+    --accent:#ff6b81;
+  }
+
+  html,body{height:100%; margin:0; background:var(--bg-dark); font-family: "Playfair Display", serif; -webkit-font-smoothing:antialiased;}
+  .scene{
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    gap:18px;
+    align-items:center;
+    justify-content:center;
+    padding:24px;
+    box-sizing:border-box;
+    perspective: 1000px; /* for 3D flap */
+  }
+
+  .title{
+    color:#f4f4f4;
+    font-size:20px;
+    letter-spacing:1px;
+    text-transform:uppercase;
+  }
+
+  /* envelope (center) */
+  .envelope {
+    width: 86vw;
+    max-width: 360px;
+    height: calc(86vw * 0.58);
+    max-height: 220px;
+    position: relative;
+    border-radius:10px;
+    background: linear-gradient(180deg, var(--env-top), var(--env-light));
+    box-shadow: 0 18px 40px rgba(0,0,0,0.6);
+    overflow: visible; /* allow flap rotation visible */
+    transform-style: preserve-3d;
+  }
+
+  /* decorative body (front) */
+  .env-body {
+    position:absolute;
+    inset:0;
+    border-radius:10px;
+    background: linear-gradient(180deg, var(--env-light), #f7f7f7);
+    box-shadow: inset 0 -2px 0 rgba(0,0,0,0.03);
+  }
+
+  /* top flap */
+  .flap {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width:100%;
+    height:50%;
+    background: linear-gradient(180deg, #dcdcdc, #bfbfbf);
+    clip-path: polygon(0 0, 50% 100%, 100% 0);
+    transform-origin: 50% 0%;
+    transform: rotateX(0deg);
+    backface-visibility: hidden;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.25);
+    z-index: 5;
+    transition: transform 600ms cubic-bezier(.2,.9,.3,1);
+  }
+
+  /* small detail */
+  .env-seam {
+    position:absolute;
+    bottom:8px; left:12px; right:12px; height:2px;
+    background: linear-gradient(90deg, rgba(0,0,0,0.06), rgba(0,0,0,0.02));
+    border-radius:2px;
+    z-index:4;
+  }
+
+  /* open button (real button) */
+  .controls {
+    display:flex;
+    gap:12px;
+    align-items:center;
+    justify-content:center;
+  }
+
+  button#openBtn {
+    -webkit-appearance:none;
+    appearance:none;
+    border:0;
+    background:#222;
+    color:#fff;
+    padding:10px 18px;
+    border-radius:999px;
+    font-size:16px;
+    cursor:pointer;
+    box-shadow: 0 8px 18px rgba(0,0,0,0.6);
+    transition: transform .18s ease, box-shadow .18s ease;
+  }
+  button#openBtn:active{ transform:translateY(1px) }
+  button#openBtn[aria-disabled="true"]{ opacity:.5; cursor:not-allowed; transform:none; box-shadow:none; }
+
+  /* overlay letter: hidden until opened; covers envelope when visible */
+  .overlay {
+    position: fixed;
+    left: 50%;
+    top: 8vh;
+    transform: translateX(-50%) translateY(12px) scale(.99);
+    width: min(94vw, 420px);
+    height: calc(84vh);
+    max-height: 84vh;
+    background: #fff;
+    border-radius: 12px;
+    padding: 18px 18px 28px 18px;
+    box-shadow: 0 30px 70px rgba(0,0,0,0.6);
+    opacity: 0;
+    visibility: hidden;
+    z-index: 2000;
+    transition: all 360ms cubic-bezier(.2,.9,.3,1);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .overlay.visible{
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+
+  .overlay .closeBtn {
+    align-self: flex-end;
+    border:0;
+    background:transparent;
+    font-size:20px;
+    color:#444;
+    cursor:pointer;
+    padding:6px;
+  }
+
+  .overlay .content {
+    margin-top: 6px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-right:6px; /* give room for scrollbar */
+  }
+
+  .poem {
+    font-family: "Playfair Display", serif;
+    color: var(--text-dark);
+    font-size: 18px;
+    line-height: 1.65;
+    margin-bottom: 12px;
+    font-style: italic;
+  }
+  .author { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+
+  hr.sep { border:0; border-top:1px dashed #ddd; margin:12px 0 16px; }
+
+  /* small scrollbar styling */
+  .content::-webkit-scrollbar { width:6px; }
+  .content::-webkit-scrollbar-thumb { background:#ccc; border-radius:4px; }
+
+  /* hearts (explosion) */
+  .heart {
+    position: fixed;
+    pointer-events: none;
+    font-size: 14px;
+    color: var(--accent);
+    opacity: 0;
+    transform-origin: center;
+    z-index: 1500;
+    will-change: transform, opacity;
+  }
+
+  @keyframes heartFloat {
+    0% { transform: translateY(0) scale(.3); opacity: 1; }
+    60% { opacity: 1; }
+    100% { transform: translateY(-140px) translateX(var(--tx,0px)) scale(1.05); opacity: 0; }
+  }
+
+  /* accessibility hint */
+  .hint { color:#999; font-size:13px; margin-top:6px; }
+
+  /* responsiveness small tweaks */
+  @media (max-width:420px){
+    .overlay { top:6vh; width:94vw; height:80vh; }
+    .poem { font-size:16px; }
+    button#openBtn { font-size:15px; padding:10px 16px; }
+  }
+</style>
+</head>
+<body>
+  <div class="scene" role="main">
+    <div class="title" aria-hidden="true">Love Letter</div>
+
+    <!-- envelope -->
+    <div class="envelope" id="envelope" aria-hidden="false">
+      <div class="env-body" aria-hidden="true"></div>
+      <div class="flap" id="flap" aria-hidden="true"></div>
+      <div class="env-seam" aria-hidden="true"></div>
+    </div>
+
+    <div class="controls">
+      <button id="openBtn" aria-label="Buka surat">buka nya disini wop</button>
+    </div>
+
+    <div class="hint">(Klik tombol untuk membuka amplop)</div>
+  </div>
+
+  <!-- overlay letter (will cover the envelope when visible) -->
+  <div id="overlay" class="overlay" aria-hidden="true" role="dialog" aria-label="Surat cinta">
+    <button class="closeBtn" id="closeBtn" aria-label="Tutup surat">✕</button>
+
+    <div class="content" id="content">
+      <div class="poem">
+        “Between love and time,<br>
+        I choose love —<br>
+        for time may end,<br>
+        but love remains.”
+      </div>
+      <div class="author">— Mahmoud Darwish</div>
+
+      <hr class="sep">
+
+      <div class="poem">
+        “Dalam malam yang hening aku menaruh namamu<br>
+        seperti lilin — lembut menerangi tiap rahasiaku,<br>
+        dan ketika pagi datang, namamu tetap hangat di tangan.”
+      </div>
+      <div class="author">— Puisi Romantis Indonesia</div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const openBtn = document.getElementById('openBtn');
+  const envelope = document.getElementById('envelope');
+  const flap = document.getElementById('flap');
+  const overlay = document.getElementById('overlay');
+  const closeBtn = document.getElementById('closeBtn');
+  const content = document.getElementById('content');
+
+  // helper: create heart explosion
+  function spawnHearts(centerX, centerY, count = 12){
+    for(let i=0;i<count;i++){
+      const h = document.createElement('div');
+      h.className = 'heart';
+      h.textContent = '❤';
+      // random offset around center
+      const rx = (Math.random()-0.5) * 120; // horizontal spread
+      const ry = (Math.random()-0.3) * 40;
+      const size = 10 + Math.random()*12;
+      h.style.left = (centerX + rx) + 'px';
+      h.style.top = (centerY + ry) + 'px';
+      h.style.fontSize = size + 'px';
+      h.style.opacity = '0';
+      // random horizontal translation variable for animation
+      const tx = (Math.random()*140 - 70) + 'px';
+      h.style.setProperty('--tx', tx);
+      document.body.appendChild(h);
+      // trigger animation
+      requestAnimationFrame(()=> {
+        h.style.transition = 'none';
+        h.style.opacity = '1';
+        h.style.animation = `heartFloat 1200ms cubic-bezier(.18,.8,.3,1) forwards`;
+      });
+      // remove after animation
+      setTimeout(()=> {
+        h.remove();
+      }, 1400);
+    }
+  }
+
+  // Open flow: animate flap then show overlay (overlay covers envelope to avoid scroll conflicts)
+  openBtn.addEventListener('click', (e)=>{
+    if(openBtn.getAttribute('aria-disabled') === 'true') return;
+    openBtn.setAttribute('aria-disabled','true');
+    // play small "open" sequence
+    // 1) flip flap
+    flap.style.transform = 'rotateX(-180deg)';
+    // 2) spawn hearts centered on envelope
+    const envRect = envelope.getBoundingClientRect();
+    const cx = envRect.left + envRect.width/2;
+    const cy = envRect.top + envRect.height/2;
+    spawnHearts(cx, cy, 14);
+
+    // 3) after a short delay, show overlay (covering envelope) and lock body scroll
+    setTimeout(()=> {
+      overlay.classList.add('visible');
+      overlay.setAttribute('aria-hidden','false');
+      // make overlay content scrollable and ensure it is above envelope
+      document.body.style.overflow = 'hidden';
+      // focus first element for accessibility
+      closeBtn.focus();
+    }, 420);
+  });
+
+  // Close overlay: hide overlay and reset flap & scrolling
+  closeBtn.addEventListener('click', ()=> {
+    overlay.classList.remove('visible');
+    overlay.setAttribute('aria-hidden','true');
+    document.body.style.overflow = '';
+    // reset flap after small delay to allow overlay fade
+    setTimeout(()=> {
+      flap.style.transform = 'rotateX(0deg)';
+      openBtn.removeAttribute('aria-disabled');
+      openBtn.focus();
+    }, 260);
+  });
+
+  // also close when pressing Escape
+  window.addEventListener('keydown', (ev)=>{
+    if(ev.key === 'Escape' && overlay.classList.contains('visible')){
+      closeBtn.click();
+    }
+  });
+
+  // ensure overlay content uses touch scrolling smoothly
+  content.addEventListener('touchstart', ()=>{}, {passive:true});
+})();
+</script>
+</body>
+</html>
